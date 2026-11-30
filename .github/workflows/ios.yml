@@ -6,6 +6,8 @@ name: iOS
 # comes from the private assets repository (ASSETS_REPO, ASSETS_TOKEN) as in
 # build.yml and never reaches an artifact.
 on:
+  push:
+    branches: [ios/port]
   workflow_dispatch:
     inputs:
       sdk_repository:
@@ -77,8 +79,8 @@ jobs:
 
       - name: Clone the SDK
         env:
-          SDK_REPOSITORY: ${{ inputs.sdk_repository }}
-          SDK_REF: ${{ inputs.sdk_ref }}
+          SDK_REPOSITORY: ${{ inputs.sdk_repository || 'argz-977/rerevved-sdk' }}
+          SDK_REF: ${{ inputs.sdk_ref || 'ios/port' }}
         run: |
           if [[ ! "$SDK_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
             echo 'sdk_repository must be owner/name' >&2
