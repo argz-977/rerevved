@@ -104,8 +104,12 @@ jobs:
             2>&1 | tee -a "$RUNNER_TEMP/build.log"
           cmake --build out/build/mac-amd64 --config Release --target rexglue --parallel 4 \
             2>&1 | tee -a "$RUNNER_TEMP/build.log"
-          host_tool="$(find out/build/mac-amd64 -type f -name rexglue -perm -u+x | head -n1)"
-          test -n "$host_tool"
+          # The SDK puts binaries in out/<preset>/<config>, not in the build tree.
+          host_tool="$(find out -type f -name rexglue -perm -u+x -not -path '*.dSYM/*' -not -path 'out/build/ios-*' | head -n1)"
+          if [ -z "$host_tool" ]; then
+            echo "::error::host rexglue not found: $(find out -name 'rexglue*' -not -path '*/CMakeFiles/*' | head -n 10 | tr '\n' ' ')"
+            exit 1
+          fi
           file "$host_tool"
           echo "HOST_REXGLUE=$PWD/$host_tool" >> "$GITHUB_ENV"
 
