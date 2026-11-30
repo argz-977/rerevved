@@ -13,6 +13,13 @@ inline constexpr const char* kDataFolderName = "userdata";
 // The default data root for an executable folder.
 std::filesystem::path PortableRoot(const std::filesystem::path& exeFolder);
 
+// iOS keeps both in the app's Documents folder, which Files and Finder show:
+// Documents/userdata for player data and Documents/game for the retail files.
+inline constexpr const char* kGameFolderName = "game";
+
+// The Documents folder for a sandbox HOME; empty when HOME is unset.
+std::filesystem::path DocumentsFolder(const char* home);
+
 // Creates the folder if needed and proves it is writable by creating and
 // removing a probe file. Returns an empty string on success, else a reason.
 std::string PrepareRoot(const std::filesystem::path& root);

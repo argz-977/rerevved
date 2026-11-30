@@ -15,6 +15,15 @@ std::filesystem::path PortableRoot(const std::filesystem::path& exeFolder)
     return exeFolder / kDataFolderName;
 }
 
+std::filesystem::path DocumentsFolder(const char* home)
+{
+    if (home == nullptr || *home == '\0')
+    {
+        return {};
+    }
+    return std::filesystem::path(home) / "Documents";
+}
+
 std::string PrepareRoot(const std::filesystem::path& root)
 {
     std::error_code ec;

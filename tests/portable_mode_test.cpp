@@ -58,3 +58,11 @@ TEST_CASE("portable_mode_prepare_root", "[ctest][portable-mode]")
     std::ofstream(dir.path / "blocker").close();
     CHECK(!pm::PrepareRoot(dir.path / "blocker" / "userdata").empty());
 }
+
+TEST_CASE("portable_mode_ios_documents_layout", "[ctest][portable-mode]")
+{
+    CHECK(pm::DocumentsFolder(nullptr).empty());
+    CHECK(pm::DocumentsFolder("").empty());
+    CHECK(pm::DocumentsFolder("/var/mobile/Containers/Data/Application/X") ==
+          fs::path("/var/mobile/Containers/Data/Application/X") / "Documents");
+}

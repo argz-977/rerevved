@@ -24,6 +24,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <unordered_map>
 #include <utility>
@@ -692,9 +693,32 @@ void App::OnPreSetup(rex::RuntimeConfig& config)
     }
 }
 
+namespace
+{
+
+#if REREVVED_IOS
+// The app bundle is read-only on iOS; player data and the retail files live in
+// Documents, where the Files app and Finder can reach them.
+std::filesystem::path iosDocuments()
+{
+    return portable_mode::DocumentsFolder(std::getenv("HOME"));
+}
+#endif
+
+std::filesystem::path defaultDataRoot()
+{
+#if REREVVED_IOS
+    return iosDocuments() / portable_mode::kDataFolderName;
+#else
+    return portable_mode::PortableRoot(rex::filesystem::GetExecutableFolder());
+#endif
+}
+
+} // namespace
+
 std::filesystem::path App::GetDefaultUserDataRoot() const
 {
-    return portable_mode::PortableRoot(rex::filesystem::GetExecutableFolder());
+    return defaultDataRoot();
 }
 
 void App::OnConfigurePaths(rex::PathConfig& paths)
@@ -719,6 +743,16 @@ void App::OnConfigurePaths(rex::PathConfig& paths)
 
     // Config lives in the active profile root, not beside the executable.
     paths.config_path = paths.user_data_root / "rerevved.toml";
+#if REREVVED_IOS
+    // Files copied into Documents/game with the Files app or Finder need no
+    // selection; otherwise the selector runs as on desktop.
+    if (std::error_code ec; paths.game_data_root.empty() &&
+                            std::filesystem::is_regular_file(iosDocuments() / portable_mode::kGameFolderName / "default.xex", ec))
+    {
+        paths.game_data_root = iosDocuments() / portable_mode::kGameFolderName;
+        REXCVAR_SET(game_data_root, rex::path_to_utf8(paths.game_data_root));
+    }
+#endif
 }
 
 void App::OnConfigureSettings(rex::ui::SettingsLayout& layout)
@@ -756,7 +790,7 @@ bool App::SetupEnvironment()
     std::optional<std::filesystem::path> portableRoot;
     if (std::string(REXCVAR_GET(user_data_root)).empty())
     {
-        portableRoot             = portable_mode::PortableRoot(rex::filesystem::GetExecutableFolder());
+        portableRoot             = defaultDataRoot();
         const std::string reason = portable_mode::PrepareRoot(*portableRoot);
         if (!reason.empty())
         {
