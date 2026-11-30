@@ -71,6 +71,32 @@
             }
         },
         {
+            "name": "ios-arm64-base",
+            "hidden": true,
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/out/build/${presetName}",
+            "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" },
+            "cacheVariables": {
+                "CMAKE_SYSTEM_NAME": "iOS",
+                "CMAKE_OSX_SYSROOT": "iphoneos",
+                "CMAKE_OSX_ARCHITECTURES": "arm64",
+                "CMAKE_OSX_DEPLOYMENT_TARGET": "16.3",
+                "CMAKE_C_COMPILER": "/usr/bin/clang",
+                "CMAKE_CXX_COMPILER": "/usr/bin/clang++",
+                "CMAKE_OBJCXX_COMPILER": "/usr/bin/clang++",
+                "BUILD_TESTING": "OFF",
+                "REREVVED_DEVELOPER": "OFF"
+            }
+        },
+        {
+            "name": "ios-arm64-release",
+            "displayName": "iOS ARM64 Release",
+            "inherits": "ios-arm64-base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release"
+            }
+        },
+        {
             "name": "windows-arm64-base",
             "hidden": true,
             "inherits": "windows-base",
@@ -185,6 +211,7 @@
     "buildPresets": [
         { "name": "mac-arm64-release", "configurePreset": "mac-arm64-release" },
         { "name": "mac-arm64-developer", "configurePreset": "mac-arm64-developer" },
+        { "name": "ios-arm64-release", "configurePreset": "ios-arm64-release" },
         { "name": "win-amd64-debug", "configurePreset": "win-amd64-debug" },
         { "name": "win-amd64-release", "configurePreset": "win-amd64-release" },
         { "name": "win-amd64-developer", "configurePreset": "win-amd64-developer" },

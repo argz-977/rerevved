@@ -23,6 +23,10 @@ if(WIN32)
     elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$")
         set(REREVVED_SDK_PLATFORM "win-arm64")
     endif()
+elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    if(CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
+        set(REREVVED_SDK_PLATFORM "ios-arm64")
+    endif()
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64)$")
         set(REREVVED_SDK_PLATFORM "mac-amd64")
@@ -108,6 +112,27 @@ if(WIN32)
         DEPENDS src/gpu/present/native_immediate.hlsl
         COMMENT "Compiling native overlay shaders"
         VERBATIM)
+endif()
+
+# iOS builds the title as an app bundle. The SDK's rexglue tool in an iOS
+# install is an iOS binary, so codegen runs a macOS host build of it.
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    enable_language(OBJCXX)
+    set(REREVVED_IOS ON)
+    add_compile_definitions(REREVVED_IOS=1)
+    set(REREVVED_HOST_REXGLUE "" CACHE FILEPATH "macOS rexglue executable that runs codegen for iOS")
+    if(NOT EXISTS "${REREVVED_HOST_REXGLUE}")
+        message(FATAL_ERROR "iOS builds need REREVVED_HOST_REXGLUE: a macOS build of the locked SDK's rexglue tool.")
+    endif()
+    if(NOT TARGET rex::rexglue)
+        message(FATAL_ERROR "The iOS SDK install must export the rex::rexglue target.")
+    endif()
+    set_target_properties(rex::rexglue PROPERTIES
+        IMPORTED_LOCATION "${REREVVED_HOST_REXGLUE}"
+        IMPORTED_LOCATION_RELEASE "${REREVVED_HOST_REXGLUE}")
+else()
+    set(REREVVED_IOS OFF)
+    add_compile_definitions(REREVVED_IOS=0)
 endif()
 
 option(REREVVED_DEVELOPER "Build the developer diagnostics recorders and replay tools; never packaged" OFF)
@@ -594,6 +619,20 @@ endif()
 
 if(WIN32)
     add_executable(rerevved WIN32 ${REREVVED_SOURCES})
+elseif(REREVVED_IOS)
+    add_executable(rerevved MACOSX_BUNDLE ${REREVVED_SOURCES}
+        src/ios/document_picker.h
+        src/ios/document_picker.mm)
+    set_source_files_properties(src/ios/document_picker.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(rerevved PRIVATE "-framework UIKit" "-framework UniformTypeIdentifiers")
+    set_target_properties(rerevved PROPERTIES
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/assets/ios/Info.plist.in"
+        MACOSX_BUNDLE_BUNDLE_NAME "ReRevved"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "org.rerevved.rerevved"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+        POSITION_INDEPENDENT_CODE ON)
+    target_link_options(rerevved PRIVATE -Wl,-pie)
 else()
     add_executable(rerevved ${REREVVED_SOURCES})
 endif()
@@ -777,6 +816,10 @@ add_custom_command(TARGET rerevved POST_BUILD
     COMMENT "Staging SDL controller mappings"
     VERBATIM)
 set(REREVVED_NATIVE_PRESENT_CATALOG "" CACHE PATH "Admitted native presentation shader catalog")
+if(REREVVED_IOS)
+    # Test executables cannot run on the build host or ship in the app.
+    set(BUILD_TESTING OFF CACHE BOOL "Build the tests" FORCE)
+endif()
 include(CTest)
 if(BUILD_TESTING)
     # Catch2 v3 builds the unified native test executable. Only its library
