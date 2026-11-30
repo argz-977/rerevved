@@ -124,8 +124,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
     if(NOT EXISTS "${REREVVED_HOST_REXGLUE}")
         message(FATAL_ERROR "iOS builds need REREVVED_HOST_REXGLUE: a macOS build of the locked SDK's rexglue tool.")
     endif()
+    # The iOS SDK install leaves the tool out; codegen only needs its path.
     if(NOT TARGET rex::rexglue)
-        message(FATAL_ERROR "The iOS SDK install must export the rex::rexglue target.")
+        add_executable(rex::rexglue IMPORTED GLOBAL)
     endif()
     set_target_properties(rex::rexglue PROPERTIES
         IMPORTED_LOCATION "${REREVVED_HOST_REXGLUE}"
