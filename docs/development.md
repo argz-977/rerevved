@@ -89,6 +89,19 @@ The executable is `out/build/mac-arm64-release/rerevved`.
 `mac-arm64-developer` adds recorders in a separate build directory.
 See [Releasing](releasing.md) to package the archive.
 
+## iOS build
+
+`.github/workflows/ios.yml` builds an unsigned arm64 `.ipa` on a macOS runner:
+a macOS `rexglue` tool for codegen, the SDK's `ios-arm64` install, then the
+`ios-arm64-release` preset with `REREVVED_HOST_REXGLUE` set to that tool. The
+codegen input comes from the private assets repository, as for the desktop
+builds. iOS 16.3 or newer; a sideloading tool signs the app.
+
+On the device, player data lives in `Documents/userdata`. The first-run
+selector works as on desktop, with the iOS document picker: a picked file is
+read in place, a picked folder is copied into `Documents/game`, and files copied
+into `Documents/game` with the Files app or Finder need no selection.
+
 ## Developer build
 
 The player build carries no recorders or offline tools. `REREVVED_DEVELOPER`

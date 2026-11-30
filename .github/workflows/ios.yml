@@ -1,0 +1,252 @@
+name: iOS
+
+# Builds an unsigned arm64 .ipa. A sideloading tool (SideStore, AltStore,
+# LiveContainer) signs it with the installer's Apple ID. The app asks the player
+# for their own game files on first run, like the desktop builds. Codegen input
+# comes from the private assets repository (ASSETS_REPO, ASSETS_TOKEN) as in
+# build.yml and never reaches an artifact.
+on:
+  workflow_dispatch:
+    inputs:
+      sdk_repository:
+        description: SDK repository with the iOS platform (owner/name)
+        required: true
+        default: argz-977/rerevved-sdk
+      sdk_ref:
+        description: SDK branch, tag or commit
+        required: true
+        default: ios/port
+
+permissions:
+  contents: read
+
+env:
+  ASSETS_REPO: ${{ vars.ASSETS_REPO }}
+  EXPECTED_XEX_SIZE: '16822272'
+  EXPECTED_XEXP_SIZE: '3291136'
+  IOS_DEPLOYMENT_TARGET: '16.3'
+
+jobs:
+  build:
+    name: iOS arm64
+    # Apple Silicon runners are often unavailable; the .ipa is arm64 either way.
+    runs-on: macos-15-intel
+    timeout-minutes: 240
+
+    steps:
+      - name: Check out ReRevved
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Read mods lock
+        id: mods-lock
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, pathlib, re
+          lock = json.loads(pathlib.Path("rerevved-mods.lock.json").read_text(encoding="ascii"))
+          match = re.fullmatch(r"https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", lock["repository"])
+          if match is None or re.fullmatch(r"[0-9a-f]{40}", lock["commit"]) is None:
+              raise SystemExit("Invalid rerevved-mods lock")
+          with pathlib.Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="ascii") as out:
+              out.write(f"repository={match.group(1)}\ncommit={lock['commit']}\n")
+          PY
+
+      - name: Check out pinned mods
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ steps.mods-lock.outputs.repository }}
+          ref: ${{ steps.mods-lock.outputs.commit }}
+          path: rerevved-mods-src
+
+      - name: Assemble bundled mods
+        run: python scripts/assemble_mods.py --mods-checkout rerevved-mods-src
+
+      - name: Select Xcode and install tools
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_16.4.app/Contents/Developer
+          xcodebuild -version
+          brew install cmake ninja autoconf pkgconf
+
+      - name: Clone the SDK
+        env:
+          SDK_REPOSITORY: ${{ inputs.sdk_repository }}
+          SDK_REF: ${{ inputs.sdk_ref }}
+        run: |
+          if [[ ! "$SDK_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+            echo 'sdk_repository must be owner/name' >&2
+            exit 1
+          fi
+          sdk_root="$RUNNER_TEMP/rerevved-sdk"
+          git init --quiet "$sdk_root"
+          git -C "$sdk_root" fetch --quiet --tags "https://github.com/$SDK_REPOSITORY" "$SDK_REF"
+          git -C "$sdk_root" checkout --quiet --detach FETCH_HEAD
+          git -C "$sdk_root" submodule update --init --recursive --depth 1
+          git -C "$sdk_root" fetch --force --no-tags https://github.com/rexglue/rexglue-sdk.git 'refs/tags/v*:refs/tags/v*'
+          git -C "$sdk_root" log --oneline -1
+
+      # Codegen runs on this Mac, so it needs a macOS build of the rexglue tool.
+      - name: Build the host rexglue tool
+        working-directory: ${{ runner.temp }}/rerevved-sdk
+        run: |
+          cmake --preset mac-amd64 -DREXGLUE_BUILD_TESTS=OFF \
+            -DCMAKE_C_COMPILER=/usr/bin/clang -DCMAKE_CXX_COMPILER=/usr/bin/clang++
+          cmake --build out/build/mac-amd64 --config Release --target rexglue --parallel 4
+          host_tool="$(find out/build/mac-amd64 -type f -name rexglue -perm -u+x | head -n1)"
+          test -n "$host_tool"
+          file "$host_tool"
+          echo "HOST_REXGLUE=$PWD/$host_tool" >> "$GITHUB_ENV"
+
+      - name: Build and install the SDK for iOS
+        working-directory: ${{ runner.temp }}/rerevved-sdk
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: ${{ env.IOS_DEPLOYMENT_TARGET }}
+        run: |
+          cmake --preset ios-arm64 -DREXGLUE_BUILD_TESTS=OFF
+          cmake --build out/build/ios-arm64 --config Release --target install --parallel 4
+          test -f out/install/ios-arm64/lib/cmake/rexglue/rexglueConfig.cmake
+
+      # The title pins one SDK commit; this build follows the SDK branch instead.
+      - name: Point the SDK lock at the built SDK
+        run: |
+          python - <<'PY'
+          import json, os, pathlib, re
+          config = pathlib.Path(os.environ["RUNNER_TEMP"]) / "rerevved-sdk/out/install/ios-arm64/lib/cmake/rexglue/rexglueConfig.cmake"
+          text = config.read_text(encoding="utf-8")
+          def value(name):
+              match = re.search(rf'set\({name} "([^"]*)"\)', text)
+              if match is None:
+                  raise SystemExit(f"{name} missing from the installed SDK config")
+              return match.group(1)
+          lock_path = pathlib.Path("rexglue-sdk.lock.json")
+          lock = json.loads(lock_path.read_text(encoding="ascii"))
+          lock.update(commit=value("REXGLUE_GIT_REVISION"), version=value("REXGLUE_VERSION_STRING"),
+                      dirty=value("REXGLUE_GIT_DIRTY"))
+          lock_path.write_text(json.dumps(lock, indent=2) + "\n", encoding="ascii")
+          print(lock)
+          PY
+
+      # Owner-supplied inputs live only in the private assets repository.
+      # Never echo their contents or a command that exposes them.
+      - name: Fetch codegen input
+        env:
+          GH_TOKEN: ${{ secrets.ASSETS_TOKEN }}
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: credential.helper
+          GIT_CONFIG_VALUE_0: '!gh auth git-credential'
+          GIT_LFS_SKIP_SMUDGE: '1'
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo 'ASSETS_TOKEN secret is empty or missing' >&2
+            exit 1
+          fi
+          if [[ ! "$ASSETS_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+            echo 'Set ASSETS_REPO to owner/repository' >&2
+            exit 1
+          fi
+          git lfs version || { echo 'Git LFS is unavailable' >&2; exit 1; }
+          assets_root="$RUNNER_TEMP/rerevved-private-assets"
+          git clone --quiet --depth 1 --branch main --single-branch \
+            "https://github.com/$ASSETS_REPO" "$assets_root" \
+            || { echo 'Private asset clone failed' >&2; exit 1; }
+          # GitHub LFS sometimes fails with "couldn't respond to your request in time".
+          pulled=0
+          for wait in 0 15 30 60 120; do
+            sleep "$wait"
+            if git -C "$assets_root" lfs pull \
+              --include='game/default.xex,game/default.xexp' --exclude=''; then
+              pulled=1
+              break
+            fi
+          done
+          if [[ "$pulled" -ne 1 ]]; then
+            echo 'Private asset LFS pull failed' >&2
+            exit 1
+          fi
+          mkdir -p game
+          cp "$assets_root/game/default.xex" game/default.xex
+          cp "$assets_root/game/default.xexp" game/default.xexp
+
+      - name: Clean up private asset checkout
+        if: always()
+        run: |
+          assets_root="$RUNNER_TEMP/rerevved-private-assets"
+          if [[ "$(dirname "$assets_root")" != "$RUNNER_TEMP" ]]; then
+            echo 'Refusing unsafe private asset cleanup' >&2
+            exit 1
+          fi
+          rm -rf "$assets_root"
+
+      - name: Validate codegen input
+        run: |
+          for check in "game/default.xex:$EXPECTED_XEX_SIZE" "game/default.xexp:$EXPECTED_XEXP_SIZE"; do
+            file="${check%%:*}"
+            size="${check##*:}"
+            if [[ "$(stat -f %z "$file")" != "$size" ]]; then
+              echo "Codegen input has the wrong size: $file" >&2
+              exit 1
+            fi
+          done
+
+      - name: Configure for codegen
+        run: |
+          cmake --preset ios-arm64-release \
+            "-Drexglue_DIR=$RUNNER_TEMP/rerevved-sdk/out/install/ios-arm64/lib/cmake/rexglue" \
+            "-DREREVVED_HOST_REXGLUE=$HOST_REXGLUE"
+
+      - name: Generate recompiled sources
+        run: cmake --build --preset ios-arm64-release --target rerevved_codegen
+
+      - name: Build ReRevved
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: ${{ env.IOS_DEPLOYMENT_TARGET }}
+        run: |
+          cmake --preset ios-arm64-release \
+            "-Drexglue_DIR=$RUNNER_TEMP/rerevved-sdk/out/install/ios-arm64/lib/cmake/rexglue" \
+            "-DREREVVED_HOST_REXGLUE=$HOST_REXGLUE"
+          cmake --build --preset ios-arm64-release --parallel 4 -- -k 0
+
+      - name: Remove codegen input
+        if: always()
+        run: rm -f game/default.xex game/default.xexp
+
+      - name: Package the .ipa
+        run: |
+          build=out/build/ios-arm64-release
+          app="$RUNNER_TEMP/ipa/Payload/rerevved.app"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$build/rerevved.app" "$app"
+          rm -rf "$app/rerevved.dSYM"
+          # Bundled mods and maps go beside the executable, where the desktop
+          # builds keep them.
+          cp -R out/bundled-mods "$app/mods"
+          cp -R out/bundled-maps "$app/maps"
+          # Sideloading and LiveContainer need an arm64, position-independent executable.
+          file "$app/rerevved"
+          otool -hv "$app/rerevved" | grep -q PIE
+          otool -l "$app/rerevved" | grep -A4 LC_BUILD_VERSION
+          # libc++ symbols newer than the minimum iOS stop the app in dyld before main.
+          if nm -u "$app/rerevved" | grep -E '__ZNSt3__1(3pmr|8to_chars)'; then
+            echo 'the executable imports libc++ symbols that iOS 16.3 lacks' >&2
+            exit 1
+          fi
+          # The codegen input must never ship.
+          if find "$app" -iname 'default.xex*' | grep -q .; then
+            echo 'retail files found in the bundle' >&2
+            exit 1
+          fi
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/ReRevved.ipa" Payload)
+
+      - name: Upload the .ipa
+        uses: actions/upload-artifact@v7
+        with:
+          name: ReRevved-ios-arm64
+          path: ReRevved.ipa
+          if-no-files-found: error
