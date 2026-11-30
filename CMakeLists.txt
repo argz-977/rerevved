@@ -791,6 +791,13 @@ else()
         MANIFEST rerevved_manifest.toml
         OUTPUT_DIR generated/default
         GPU_PLUGINS xenos)
+    if(REREVVED_IOS)
+        # rexglue_configure_target sets the macOS @executable_path rpath; the
+        # iOS bundle links the SDK runtime from Frameworks/.
+        set_target_properties(rerevved PROPERTIES
+            INSTALL_RPATH "@executable_path/Frameworks"
+            BUILD_WITH_INSTALL_RPATH ON)
+    endif()
 endif()
 
 set(REREVVED_BUNDLED_ASSET_ROOT

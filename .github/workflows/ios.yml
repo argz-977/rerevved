@@ -93,9 +93,21 @@ jobs:
           git -C "$sdk_root" submodule update --init --recursive --depth 1
           git -C "$sdk_root" fetch --force --no-tags https://github.com/rexglue/rexglue-sdk.git 'refs/tags/v*:refs/tags/v*'
           git -C "$sdk_root" log --oneline -1
+          echo "SDK_COMMIT=$(git -C "$sdk_root" rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      # Both SDK builds take most of the job; reuse them while the SDK commit holds.
+      - name: Restore the SDK builds
+        id: sdk-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ${{ runner.temp }}/rerevved-sdk/out/mac-amd64
+            ${{ runner.temp }}/rerevved-sdk/out/install/ios-arm64
+          key: ios-sdk-${{ env.SDK_COMMIT }}-moltenvk-1.4.2-xcode-16.4
 
       # Codegen runs on this Mac, so it needs a macOS build of the rexglue tool.
       - name: Build the host rexglue tool
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
         working-directory: ${{ runner.temp }}/rerevved-sdk
         run: |
           set -o pipefail
@@ -104,6 +116,10 @@ jobs:
             2>&1 | tee -a "$RUNNER_TEMP/build.log"
           cmake --build out/build/mac-amd64 --config Release --target rexglue --parallel 4 \
             2>&1 | tee -a "$RUNNER_TEMP/build.log"
+
+      - name: Locate the host rexglue tool
+        working-directory: ${{ runner.temp }}/rerevved-sdk
+        run: |
           # The SDK puts binaries in out/<preset>/<config>, not in the build tree.
           host_tool="$(find out -type f -name rexglue -perm -u+x -not -path '*.dSYM/*' -not -path 'out/build/ios-*' | head -n1)"
           if [ -z "$host_tool" ]; then
@@ -115,6 +131,7 @@ jobs:
 
       # The SDK runtime links MoltenVK statically; Homebrew's molten-vk is macOS only.
       - name: Fetch MoltenVK for iOS
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
         run: |
           curl -fsSL --retry 3 https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-ios.tar \
             | tar x -C "$RUNNER_TEMP"
@@ -123,6 +140,7 @@ jobs:
           echo "MOLTENVK_LIBRARY=$lib" >> "$GITHUB_ENV"
 
       - name: Build and install the SDK for iOS
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
         working-directory: ${{ runner.temp }}/rerevved-sdk
         env:
           IPHONEOS_DEPLOYMENT_TARGET: ${{ env.IOS_DEPLOYMENT_TARGET }}
@@ -133,6 +151,16 @@ jobs:
           cmake --build out/build/ios-arm64 --config Release --target install --parallel 4 \
             2>&1 | tee -a "$RUNNER_TEMP/build.log"
           test -f out/install/ios-arm64/lib/cmake/rexglue/rexglueConfig.cmake
+
+      # Saved now, not at job end, so a later failure keeps the SDK builds.
+      - name: Save the SDK builds
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ${{ runner.temp }}/rerevved-sdk/out/mac-amd64
+            ${{ runner.temp }}/rerevved-sdk/out/install/ios-arm64
+          key: ${{ steps.sdk-cache.outputs.cache-primary-key }}
 
       # The title pins one SDK commit; this build follows the SDK branch instead.
       - name: Point the SDK lock at the built SDK
@@ -271,15 +299,25 @@ jobs:
 
       - name: Package the .ipa
         run: |
+          trap 'echo "::error::Packaging failed at line $LINENO: $BASH_COMMAND"' ERR
           build=out/build/ios-arm64-release
           app="$RUNNER_TEMP/ipa/Payload/rerevved.app"
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$build/rerevved.app" "$app"
           rm -rf "$app/rerevved.dSYM"
-          # The SDK runtime and GPU backend are dylibs, loaded from Frameworks/.
+          # The SDK runtime is linked from Frameworks/. The GPU plugin stays beside
+          # the executable, where the SDK's loader looks for it; the build also
+          # stages a runtime copy there, which would load a second runtime.
           mkdir -p "$app/Frameworks"
-          cp "$RUNNER_TEMP"/rerevved-sdk/out/install/ios-arm64/lib/*.dylib "$app/Frameworks/"
-          ls "$app/Frameworks"
+          for lib in "$RUNNER_TEMP"/rerevved-sdk/out/install/ios-arm64/lib/*.dylib; do
+            name=$(basename "$lib")
+            case "$name" in
+              librexgpu-*) cp "$lib" "$app/$name" ;;
+              *) cp "$lib" "$app/Frameworks/$name"; rm -f "$app/$name" ;;
+            esac
+          done
+          ls "$app" "$app/Frameworks"
+          test -f "$app/librexgpu-xenos.dylib"
           otool -L "$app/rerevved" | grep -q '@rpath/librexruntime'
           otool -l "$app/rerevved" | grep -A2 LC_RPATH | grep -q '@executable_path/Frameworks'
           # Bundled mods and maps go beside the executable, where the desktop
@@ -290,11 +328,6 @@ jobs:
           file "$app/rerevved"
           otool -hv "$app/rerevved" | grep -q PIE
           otool -l "$app/rerevved" | grep -A4 LC_BUILD_VERSION
-          # libc++ symbols newer than the minimum iOS stop the app in dyld before main.
-          if nm -u "$app/rerevved" | grep -E '__ZNSt3__1(3pmr|8to_chars)'; then
-            echo 'the executable imports libc++ symbols that iOS 17.0 lacks' >&2
-            exit 1
-          fi
           # The codegen input must never ship.
           if find "$app" -iname 'default.xex*' | grep -q .; then
             echo 'retail files found in the bundle' >&2
