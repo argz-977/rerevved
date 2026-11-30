@@ -95,7 +95,7 @@ See [Releasing](releasing.md) to package the archive.
 a macOS `rexglue` tool for codegen, the SDK's `ios-arm64` install, then the
 `ios-arm64-release` preset with `REREVVED_HOST_REXGLUE` set to that tool. The
 codegen input comes from the private assets repository, as for the desktop
-builds. iOS 16.3 or newer; a sideloading tool signs the app.
+builds. iOS 17.0 or newer; a sideloading tool signs the app.
 
 On the device, player data lives in `Documents/userdata`. The first-run
 selector works as on desktop, with the iOS document picker: a picked file is

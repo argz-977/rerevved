@@ -60,6 +60,9 @@
 #include "gpu/guest_d3d/clear_consume.h"
 #include "gpu/guest_d3d/clear_derive.h"
 #include "support_log.h"
+#if REREVVED_IOS
+#include "ios/document_picker.h"
+#endif
 #if REREVVED_DEVELOPER
 #include "gpu/guest_d3d/draw_effect_probe.h"
 #endif
@@ -1051,6 +1054,16 @@ bool App::selectGameData()
     }
     settings.sibling_xexp_sha256 = rerevved::kUpdateXexpSha256;
     settings.config_path         = user_data_root() / "rerevved.toml";
+#if REREVVED_IOS
+    // No SDL file dialogs on iOS: the selector uses the document picker.
+    rex::system::DocumentPicker picker;
+    picker.pick_path       = rerevved_ios_pick_path;
+    picker.keep_awake      = rerevved_ios_keep_awake;
+    picker.progress_begin  = rerevved_ios_progress_begin;
+    picker.progress_update = rerevved_ios_progress_update;
+    picker.progress_end    = rerevved_ios_progress_end;
+    rex::system::GameDataSelector::SetDocumentPicker(picker);
+#endif
     return rex::system::GameDataSelector::EnsureGameData(settings);
 }
 

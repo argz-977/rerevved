@@ -24,7 +24,7 @@ env:
   ASSETS_REPO: ${{ vars.ASSETS_REPO }}
   EXPECTED_XEX_SIZE: '16822272'
   EXPECTED_XEXP_SIZE: '3291136'
-  IOS_DEPLOYMENT_TARGET: '16.3'
+  IOS_DEPLOYMENT_TARGET: '17.0'
 
 jobs:
   build:
@@ -224,6 +224,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$build/rerevved.app" "$app"
           rm -rf "$app/rerevved.dSYM"
+          # The SDK runtime and GPU backend are dylibs, loaded from Frameworks/.
+          mkdir -p "$app/Frameworks"
+          cp "$RUNNER_TEMP"/rerevved-sdk/out/install/ios-arm64/lib/*.dylib "$app/Frameworks/"
+          ls "$app/Frameworks"
+          otool -L "$app/rerevved" | grep -q '@rpath/librexruntime'
+          otool -l "$app/rerevved" | grep -A2 LC_RPATH | grep -q '@executable_path/Frameworks'
           # Bundled mods and maps go beside the executable, where the desktop
           # builds keep them.
           cp -R out/bundled-mods "$app/mods"
@@ -234,7 +240,7 @@ jobs:
           otool -l "$app/rerevved" | grep -A4 LC_BUILD_VERSION
           # libc++ symbols newer than the minimum iOS stop the app in dyld before main.
           if nm -u "$app/rerevved" | grep -E '__ZNSt3__1(3pmr|8to_chars)'; then
-            echo 'the executable imports libc++ symbols that iOS 16.3 lacks' >&2
+            echo 'the executable imports libc++ symbols that iOS 17.0 lacks' >&2
             exit 1
           fi
           # The codegen input must never ship.

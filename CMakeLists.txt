@@ -631,7 +631,9 @@ elseif(REREVVED_IOS)
         MACOSX_BUNDLE_GUI_IDENTIFIER "org.rerevved.rerevved"
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
         MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
-        POSITION_INDEPENDENT_CODE ON)
+        POSITION_INDEPENDENT_CODE ON
+        BUILD_RPATH "@executable_path/Frameworks"
+        INSTALL_RPATH "@executable_path/Frameworks")
     target_link_options(rerevved PRIVATE -Wl,-pie)
 else()
     add_executable(rerevved ${REREVVED_SOURCES})
