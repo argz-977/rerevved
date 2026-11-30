@@ -176,7 +176,15 @@ jobs:
           assets_root="$RUNNER_TEMP/rerevved-private-assets"
           git clone --quiet --depth 1 --branch main --single-branch \
             "https://github.com/$ASSETS_REPO" "$assets_root" \
-            || { echo '::error::Private asset clone failed'; exit 1; }
+            || {
+              # Say why without printing anything from the repository.
+              if info=$(gh api "repos/$ASSETS_REPO" --jq '"default branch " + .default_branch + ", push " + (.permissions.push|tostring)' 2>&1); then
+                echo "::error::Private asset clone failed; the token sees $ASSETS_REPO ($info)"
+              else
+                echo "::error::Private asset clone failed; the token cannot see $ASSETS_REPO: $(echo "$info" | head -n1)"
+              fi
+              exit 1
+            }
           # GitHub LFS sometimes fails with "couldn't respond to your request in time".
           pulled=0
           for wait in 0 15 30 60 120; do
