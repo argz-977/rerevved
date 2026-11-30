@@ -253,7 +253,9 @@ jobs:
           log="$RUNNER_TEMP/build.log"
           [ -f "$log" ] || exit 0
           # At most 10 error annotations per step: pack six lines into each.
-          grep -E "error:|Error|FAILED:|undefined symbol|ld: |No such file" "$log" \
+          # CMake errors explain themselves in the lines after the header.
+          { grep -A8 "CMake Error" "$log" | grep -v '^--$'
+            grep -E "error:|FAILED:|undefined symbol|ld: error|No such file" "$log"; } \
             | awk '!seen[$0]++' | head -n 60 > "$RUNNER_TEMP/errors.txt" || true
           [ -s "$RUNNER_TEMP/errors.txt" ] || tail -n 30 "$log" > "$RUNNER_TEMP/errors.txt"
           split -l 6 "$RUNNER_TEMP/errors.txt" "$RUNNER_TEMP/err."

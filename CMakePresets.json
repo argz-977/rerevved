@@ -84,6 +84,7 @@
                 "CMAKE_C_COMPILER": "/usr/bin/clang",
                 "CMAKE_CXX_COMPILER": "/usr/bin/clang++",
                 "CMAKE_OBJCXX_COMPILER": "/usr/bin/clang++",
+                "CMAKE_FIND_ROOT_PATH_MODE_PACKAGE": "BOTH",
                 "BUILD_TESTING": "OFF",
                 "REREVVED_DEVELOPER": "OFF"
             }
