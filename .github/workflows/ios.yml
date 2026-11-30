@@ -165,18 +165,18 @@ jobs:
           GIT_LFS_SKIP_SMUDGE: '1'
         run: |
           if [[ -z "$GH_TOKEN" ]]; then
-            echo 'ASSETS_TOKEN secret is empty or missing' >&2
+            echo '::error::ASSETS_TOKEN secret is empty or missing'
             exit 1
           fi
           if [[ ! "$ASSETS_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
-            echo 'Set ASSETS_REPO to owner/repository' >&2
+            echo '::error::Set ASSETS_REPO to owner/repository'
             exit 1
           fi
-          git lfs version || { echo 'Git LFS is unavailable' >&2; exit 1; }
+          git lfs version || { echo '::error::Git LFS is unavailable'; exit 1; }
           assets_root="$RUNNER_TEMP/rerevved-private-assets"
           git clone --quiet --depth 1 --branch main --single-branch \
             "https://github.com/$ASSETS_REPO" "$assets_root" \
-            || { echo 'Private asset clone failed' >&2; exit 1; }
+            || { echo '::error::Private asset clone failed'; exit 1; }
           # GitHub LFS sometimes fails with "couldn't respond to your request in time".
           pulled=0
           for wait in 0 15 30 60 120; do
@@ -188,7 +188,7 @@ jobs:
             fi
           done
           if [[ "$pulled" -ne 1 ]]; then
-            echo 'Private asset LFS pull failed' >&2
+            echo '::error::Private asset LFS pull failed'
             exit 1
           fi
           mkdir -p game
